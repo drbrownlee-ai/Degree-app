@@ -81,6 +81,18 @@ function SummaryCard({ paper, onUpdate }) {
         </form>
       </div>
 
+      {paper.summary && (
+        <div style={{ background: 'var(--color-bg-secondary)', padding: '1rem', borderRadius: '8px', marginTop: '1rem', borderLeft: '4px solid var(--color-primary)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+            <BookOpen size={15} color="var(--color-primary)" />
+            <strong style={{ fontSize: '0.85rem' }}>AI 논문 요약</strong>
+          </div>
+          <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', lineHeight: 1.5, margin: 0 }}>
+            {paper.summary}
+          </p>
+        </div>
+      )}
+
       <div style={{ background: 'var(--color-bg-secondary)', padding: '1rem', borderRadius: '8px', marginTop: '1rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
           <Edit3 size={15} color="var(--color-primary)" />

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Routes, Route, NavLink } from 'react-router-dom'
 import LoginPage from './pages/LoginPage'
-import { Upload, BookOpen, List, BookMarked, DoorOpen } from 'lucide-react'
+import { Upload, BookOpen, List, BookMarked, DoorOpen, CheckCircle, AlertCircle } from 'lucide-react'
 import UploadPage from './pages/UploadPage'
 import SummaryPage from './pages/SummaryPage'
 import IndexPage from './pages/IndexPage'
@@ -54,6 +54,12 @@ function Sidebar({ onLogout }) {
 }
 
 export default function App() {
+  const [toast, setToast] = useState(null)
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type })
+    setTimeout(() => setToast(null), 3000)
+  }
+
   const [isLoggedIn, setIsLoggedIn] = useState(() => {
     return localStorage.getItem('degreehelper_is_logged_in') === 'true'
   })
@@ -97,12 +103,20 @@ export default function App() {
       <Sidebar onLogout={logout} />
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<UploadPage papers={papers} onAdd={addPaper} onRemove={removePaper} />} />
-          <Route path="/search" element={<SearchPage papers={papers} onAdd={addPaper} />} />
-          <Route path="/summary" element={<SummaryPage papers={papers} onUpdate={updatePaper} />} />
-          <Route path="/index" element={<IndexPage papers={papers} onUpdate={updatePaper} onRemove={removePaper} />} />
+          <Route path="/" element={<UploadPage papers={papers} onAdd={addPaper} onRemove={removePaper} showToast={showToast} />} />
+          <Route path="/search" element={<SearchPage papers={papers} onAdd={addPaper} showToast={showToast} />} />
+          <Route path="/summary" element={<SummaryPage papers={papers} onUpdate={updatePaper} showToast={showToast} />} />
+          <Route path="/index" element={<IndexPage papers={papers} onUpdate={updatePaper} onRemove={removePaper} showToast={showToast} />} />
         </Routes>
       </main>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className={`toast-container animate-slide-in ${toast.type}`}>
+          {toast.type === 'success' ? <CheckCircle size={18} /> : <AlertCircle size={18} />}
+          <span>{toast.message}</span>
+        </div>
+      )}
     </div>
   )
 }

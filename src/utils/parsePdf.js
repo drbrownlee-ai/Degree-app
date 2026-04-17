@@ -7,11 +7,11 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 
 const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY
 
-// 우선순위 순으로 시도할 모델 목록
+// 우선순위 순으로 시도할 모델 목록 (안정성 위주)
 const GEMINI_MODELS = [
   'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-  'gemini-2.5-flash',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
 ]
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
@@ -120,7 +120,9 @@ export async function extractWithGeminiText(text) {
   "university": "대학교명",
   "department": "학과 또는 전공명",
   "degree": "박사 또는 석사 또는 학사",
-  "advisor": "지도교수 이름"
+  "advisor": "지도교수 이름",
+  "keywords": ["키워드1", "키워드2", "키워드3"],
+  "summary": "논문의 핵심 내용을 한 문장으로 요약"
 }
 
 텍스트:
@@ -160,7 +162,9 @@ export async function extractWithGeminiVision(file) {
   "university": "대학교명",
   "department": "학과/전공명",
   "degree": "박사/석사/학사",
-  "advisor": "지도교수"
+  "advisor": "지도교수",
+  "keywords": ["키워드1", "키워드2", "키워드3"],
+  "summary": "논문의 내용을 한 문장으로 요약"
 }`
 
   const data = await fetchWithFallback(() => ({
@@ -186,7 +190,7 @@ export async function extractWithGeminiVision(file) {
  * Fallback: 정규식 기반 파싱
  */
 export function parseBibliography(text) {
-  const info = { title: '', author: '', year: '', university: '', department: '', degree: '', advisor: '' }
+  const info = { title: '', author: '', year: '', university: '', department: '', degree: '', advisor: '', keywords: [], summary: '' }
 
   // 1. 연도 추출 (가장 먼저 나오는 1900년대나 2000년대 연도)
   const yearMatch = text.match(/(?:20\d{2}|19\d{2})/)

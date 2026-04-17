@@ -33,8 +33,18 @@ export default function SearchPage({ papers = [], onAdd }) {
           // RISS 링크의 경우 CORS 문제 해결을 위해 내부 프록시(/api/riss) 모드 사용
           const urlObj = new URL(query);
           const proxyPath = '/api/riss' + urlObj.pathname + urlObj.search;
+          
+          console.log('Fetching from RISS proxy:', proxyPath);
           const res = await fetch(proxyPath);
-          if (!res.ok) throw new Error('RISS Proxy Error');
+          
+          if (!res.ok) {
+            let errorMsg = `RISS Proxy Error (Status: ${res.status})`;
+            try {
+              const errData = await res.json();
+              if (errData.error) errorMsg = errData.error;
+            } catch (e) { /* ignore json parse error */ }
+            throw new Error(errorMsg);
+          }
           html = await res.text();
         } else {
           // 다른 DB URL인 경우 기존 allorigins 프록시 사용
@@ -42,6 +52,10 @@ export default function SearchPage({ papers = [], onAdd }) {
           const res = await fetch(proxyUrl)
           const data = await res.json()
           html = data.contents;
+        }
+
+        if (!html || html.length < 100) {
+          throw new Error('문서 내용을 가져오지 못했거나 내용이 너무 짧습니다.');
         }
         
         const parser = new DOMParser();
@@ -70,6 +84,10 @@ export default function SearchPage({ papers = [], onAdd }) {
 
         // 본문 텍스트 내에서 학위 및 전공 추출 (태그 제거 후 분석)
         const plainText = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+        
+        // 정규식 디버깅용 로그
+        console.log('Parsing plain text length:', plainText.length);
+
         const degreeFullMatch = plainText.match(/학위논문\((박사|석사|학사)\)[^-]*--[^,]+,\s*([^,0-9]+)/);
         
         if (degreeFullMatch) {
@@ -113,21 +131,23 @@ export default function SearchPage({ papers = [], onAdd }) {
           if(m && m[1]) year = m[1].trim()
         }
         
-        const id = Math.random().toString();
+        const id = 'ext-' + Date.now();
         setResults([{
           id, 
           title: title || '제목 없음', 
-          author: author || '저자/추출 불가', 
-          journal: journal || '출판사/학술지 정보 없음', 
+          author: author || '저자 불명', 
+          journal: journal || '출판사/학보사 불명', 
           year: year || '연도 미상',
           degree,
           department,
           advisor,
           keywords
         }]);
+
+        if (showToast) showToast('URL에서 서지정보를 추출했습니다.');
       } catch (err) {
-        console.error(err)
-        alert('URL 문서 파싱에 실패했습니다. 올바른 주소인지 확인해주세요.')
+        console.error('URL Parsing Error:', err)
+        alert(`URL 문서 파싱에 실패했습니다.\n사유: ${err.message}`)
       } finally {
         setLoading(false)
       }

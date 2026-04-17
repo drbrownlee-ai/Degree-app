@@ -5,6 +5,7 @@ import {
   MapPin, GraduationCap, BookMarked, Hash,
 } from 'lucide-react'
 import { extractTextFromPdf, extractWithGeminiText, extractWithGeminiVision, parseBibliography } from '../utils/parsePdf'
+import { upload } from '@vercel/blob/client'
 
 
 
@@ -42,7 +43,7 @@ function FieldRow({ icon: Icon, label, value, onChange, placeholder, required })
 }
 
 // ── 서지정보 확인/수정 모달 ────────────────────────────────────────────────
-function BibModal({ file, initialData, onConfirm, onCancel }) {
+function BibModal({ file, initialData, onConfirm, onCancel, isUploading }) {
   const [form, setForm] = useState({
     title:      initialData.title      || '',
     author:     initialData.author     || '',
@@ -51,6 +52,8 @@ function BibModal({ file, initialData, onConfirm, onCancel }) {
     department: initialData.department || '',
     degree:     initialData.degree     || '',
     advisor:    initialData.advisor    || '',
+    keywords:   initialData.keywords   || [],
+    summary:    initialData.summary    || '',
   })
 
   const set = (key) => (val) => setForm(prev => ({ ...prev, [key]: val }))
@@ -117,12 +120,49 @@ function BibModal({ file, initialData, onConfirm, onCancel }) {
           </div>
         </div>
 
+        {/* 자동 추출된 추가 정보 (키워드/요약) */}
+        {(form.keywords?.length > 0 || form.summary) && (
+          <div style={{ marginTop: '1rem', padding: '0.75rem', background: 'var(--color-bg-secondary)', borderRadius: '8px', border: '1px solid var(--color-border)' }}>
+            {form.keywords?.length > 0 && (
+              <div style={{ marginBottom: '0.5rem' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                  <Hash size={12} /> 자동 추출 키워드
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  {form.keywords.map((kw, i) => (
+                    <span key={i} className="badge badge-primary" style={{ fontSize: '0.7rem', padding: '2px 6px' }}>{kw}</span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {form.summary && (
+              <div>
+                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4 }}>
+                  <FileText size={12} /> 논문 요약 (AI)
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', lineHeight: 1.4 }}>
+                  {form.summary}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 버튼 */}
         <div className="modal-footer">
-          <button className="modal-btn-cancel" onClick={onCancel}>취소</button>
-          <button className="modal-btn-confirm" onClick={handleConfirm}>
-            <CheckCircle2 size={15} />
-            저장하기
+          <button className="modal-btn-cancel" onClick={onCancel} disabled={isUploading}>취소</button>
+          <button className="modal-btn-confirm" onClick={handleConfirm} disabled={isUploading}>
+            {isUploading ? (
+              <>
+                <Loader2 size={15} className="spin" />
+                업로드 중...
+              </>
+            ) : (
+              <>
+                <CheckCircle2 size={15} />
+                저장하기
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -131,9 +171,10 @@ function BibModal({ file, initialData, onConfirm, onCancel }) {
 }
 
 // ── 메인 UploadPage ────────────────────────────────────────────────────────
-export default function UploadPage({ papers, onAdd, onRemove }) {
+export default function UploadPage({ papers, onAdd, onRemove, showToast }) {
   const [dragOver, setDragOver]   = useState(false)
   const [parsing, setParsing]     = useState(false)   // 파싱 중 로딩
+  const [isUploading, setIsUploading] = useState(false) // Blob 업로드 중 로딩
   const [parseError, setParseError] = useState('')    // 오류 메시지
   const [modal, setModal]         = useState(null)    // { file, parsedData }
   const fileInputRef = useRef(null)
@@ -169,26 +210,52 @@ export default function UploadPage({ papers, onAdd, onRemove }) {
         }
       }
       setParsing(false)
+      if (showToast && !parseError) showToast('서지정보 분석이 완료되었습니다.')
       await new Promise((resolve) => {
         setModal({ file, parsedData: parsed, resolve })
       })
     }
   }, [])
 
-  // ── 모달 확인 → 목록에 추가 ─────────────────────────────────────
-  const handleConfirm = (formData) => {
+  // ── 모달 확인 → Vercel Blob 업로드 → 목록에 추가 ─────────────────
+  const handleConfirm = async (formData) => {
     const { file } = modal
-    const newPaper = {
-      id:         Date.now(),
-      ...formData,
-      fileName:   file.name,
-      size:       (file.size / 1024 / 1024).toFixed(1) + ' MB',
-      status:     'done',
-      uploadedAt: new Date().toISOString().slice(0, 10),
+    setIsUploading(true)
+    
+    try {
+      // 1. Vercel Blob에 파일 업로드
+      // upload 함수는 내부적으로 handleUploadUrl(/api/upload)를 호출하여 토큰을 가져옵니다.
+      const newBlob = await upload(file.name, file, {
+        access: 'public',
+        handleUploadUrl: '/api/upload',
+      })
+
+      if (!newBlob || !newBlob.url) {
+        throw new Error('업로드 후 파일 URL을 받을 수 없습니다.')
+      }
+
+      // 2. 업로드 완료 후 데이터 저장
+      const newPaper = {
+        id:         Date.now(),
+        ...formData,
+        fileName:   file.name,
+        size:       (file.size / 1024 / 1024).toFixed(1) + ' MB',
+        status:     'done',
+        pdfUrl:     newBlob.url, // 클라우드 주소 저장
+        uploadedAt: new Date().toISOString().slice(0, 10),
+      }
+      onAdd(newPaper)
+      if (showToast) showToast('논문이 성공적으로 등록되었습니다.', 'success')
+      modal.resolve()
+      setModal(null)
+    } catch (err) {
+      console.error('Blob upload error:', err)
+      // 서버에서 전달한 에러 메시지가 있으면 표시, 없으면 기본 메시지
+      const errMsg = err.message || '알 수 없는 오류가 발생했습니다.'
+      alert(`[업로드 오류] 파일을 클라우드에 저장하지 못했습니다.\n원인: ${errMsg}\n\n※ 배포 환경인 경우 Vercel에 BLOB_READ_WRITE_TOKEN 설정이 되어 있는지 확인해 주세요.`)
+    } finally {
+      setIsUploading(false)
     }
-    onAdd(newPaper)
-    modal.resolve()
-    setModal(null)
   }
 
   const handleCancel = () => {
@@ -203,7 +270,10 @@ export default function UploadPage({ papers, onAdd, onRemove }) {
   }
 
   const handleDelete = (id) => {
-    onRemove(id)
+    if (window.confirm('이 논문을 목록에서 삭제하시겠습니까?')) {
+      onRemove(id)
+      if (showToast) showToast('논문이 삭제되었습니다.')
+    }
   }
 
   return (
@@ -344,7 +414,20 @@ export default function UploadPage({ papers, onAdd, onRemove }) {
                   <td style={{ color: 'var(--color-text-muted)' }}>{paper.uploadedAt}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 4 }}>
-                      <button className="btn-icon" title="보기"><Eye size={15} /></button>
+                      {paper.pdfUrl ? (
+                        <a 
+                          href={paper.pdfUrl} 
+                          target="_blank" 
+                          rel="noopener noreferrer" 
+                          className="btn-icon" 
+                          title="보기"
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                          <Eye size={15} />
+                        </a>
+                      ) : (
+                        <button className="btn-icon" title="보기" disabled><Eye size={15} /></button>
+                      )}
                       <button className="btn-icon" title="삭제" onClick={() => handleDelete(paper.id)}>
                         <Trash2 size={15} />
                       </button>
@@ -364,6 +447,7 @@ export default function UploadPage({ papers, onAdd, onRemove }) {
           initialData={modal.parsedData}
           onConfirm={handleConfirm}
           onCancel={handleCancel}
+          isUploading={isUploading}
         />
       )}
     </div>

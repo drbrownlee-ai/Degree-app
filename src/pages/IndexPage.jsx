@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { List, Download, CloudOff, Edit2, Check, X, Trash2 } from 'lucide-react'
+import { List, Download, CloudOff, Edit2, Check, X, Trash2, Search, Link } from 'lucide-react'
 
-export default function IndexPage({ papers = [], onUpdate, onRemove }) {
+export default function IndexPage({ papers = [], onUpdate, onRemove, showToast }) {
   const [editingId, setEditingId] = useState(null)
   const [editForm, setEditForm] = useState({})
+  const [searchQuery, setSearchQuery] = useState('')
 
   const startEdit = (b) => {
     setEditingId(b.id)
@@ -26,7 +27,48 @@ export default function IndexPage({ papers = [], onUpdate, onRemove }) {
   const saveEdit = (id) => {
     if (onUpdate) onUpdate(id, editForm)
     setEditingId(null)
+    if (showToast) showToast('서지정보가 수정되었습니다.')
   }
+
+  const handleCopyLink = (url) => {
+    if (!url) return
+    navigator.clipboard.writeText(url)
+    if (showToast) showToast('PDF 주소가 클립보드에 복사되었습니다.')
+  }
+
+  const handleExportCSV = () => {
+    if (papers.length === 0) return
+    
+    const headers = ['저자', '연도', '논문 제목', '대학', '학과/전공', '학위', '지도교수', 'URL']
+    const rows = papers.map(p => [
+      p.author || '',
+      p.year || '',
+      `"${p.title?.replace(/"/g, '""')}"`,
+      p.university || '',
+      p.department || '',
+      p.degree || '',
+      p.advisor || '',
+      p.pdfUrl || ''
+    ])
+
+    const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n")
+    const blob = new Blob(["\uFEFF" + csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.setAttribute("href", url)
+    link.setAttribute("download", `degree_papers_${new Date().toISOString().slice(0,10)}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    
+    if (showToast) showToast('CSV 파일이 다운로드됩니다.')
+  }
+
+  const filteredPapers = papers.filter(p => 
+    p.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.author?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    p.university?.toLowerCase().includes(searchQuery.toLowerCase())
+  )
   return (
     <div className="animate-fade-up">
       <div className="page-header">
@@ -38,15 +80,34 @@ export default function IndexPage({ papers = [], onUpdate, onRemove }) {
         <div className="section-title">
           <List size={16} />
           서지정보 목록
-          <span className="badge badge-primary" style={{ marginLeft: 4 }}>{papers.length}</span>
+          <span className="badge badge-primary" style={{ marginLeft: 4 }}>{filteredPapers.length}</span>
         </div>
-        <button
-          className="upload-btn"
-          style={{ fontSize: '0.78rem', padding: '0.45rem 1rem' }}
-        >
-          <Download size={13} />
-          CSV 내보내기
-        </button>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <div style={{ position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--color-text-muted)' }} />
+            <input 
+              type="text" 
+              placeholder="제목, 저자 검색..." 
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              style={{
+                padding: '0.45rem 0.75rem 0.45rem 1.75rem',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--color-border)',
+                fontSize: '0.8rem',
+                width: '180px'
+              }}
+            />
+          </div>
+          <button
+            className="upload-btn"
+            style={{ fontSize: '0.78rem', padding: '0.45rem 1rem' }}
+            onClick={handleExportCSV}
+          >
+            <Download size={13} />
+            CSV 내보내기
+          </button>
+        </div>
       </div>
 
       <div className="table-wrap">
@@ -73,7 +134,7 @@ export default function IndexPage({ papers = [], onUpdate, onRemove }) {
               </tr>
             </thead>
             <tbody>
-              {papers.map((b, idx) => (
+              {filteredPapers.map((b, idx) => (
                 <tr key={b.id}>
                   <td style={{ color: 'var(--color-text-muted)', fontWeight: 600, fontSize: '0.78rem' }}>
                     {String(idx + 1).padStart(2, '0')}
@@ -121,6 +182,9 @@ export default function IndexPage({ papers = [], onUpdate, onRemove }) {
                       <td>
                         <div style={{ display: 'flex', gap: 4 }}>
                           <button className="btn-icon" onClick={() => startEdit(b)} title="수정"><Edit2 size={15} /></button>
+                          {b.pdfUrl && (
+                            <button className="btn-icon" onClick={() => handleCopyLink(b.pdfUrl)} title="링크 복사"><Link size={15} /></button>
+                          )}
                           {onRemove && (
                             <button className="btn-icon" onClick={() => onRemove(b.id)} title="삭제"><Trash2 size={15} /></button>
                           )}
