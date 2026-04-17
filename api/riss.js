@@ -2,14 +2,19 @@ export default async function handler(request, response) {
   const { url: requestUrl } = request;
   
   // /api/riss 이후의 경로와 쿼리를 추출하여 RISS 주소로 변환
-  // Vercel에서 request.url은 전체 경로를 포함할 수 있으므로, /api/riss 위치를 정확히 찾습니다.
+  // Vercel에서 request.url은 전체 경로를 포함할 수 있으므로, /api/riss 위치를 정확히 찾거나 
+  // query 파라미터를 사용하도록 보완합니다.
+  let rissPath = '';
   const rissBase = '/api/riss';
   const rissIdx = requestUrl.indexOf(rissBase);
-  const rissPath = rissIdx !== -1 
-    ? requestUrl.substring(rissIdx + rissBase.length) 
-    : requestUrl;
+  
+  if (rissIdx !== -1) {
+    rissPath = requestUrl.substring(rissIdx + rissBase.length);
+  } else {
+    rissPath = requestUrl;
+  }
     
-  const rissTarget = `http://www.riss.kr${rissPath}`;
+  const rissTarget = `https://www.riss.kr${rissPath}`;
 
   console.log(`Proxying RISS request: ${rissTarget}`);
 

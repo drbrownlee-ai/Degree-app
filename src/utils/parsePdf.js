@@ -1,9 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).href
+// PDF.js 워커를 CDN에서 불러와 배포 환경에서의 경로 문제를 방지합니다.
+const PDFJS_VERSION = '4.4.168'
+pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.mjs`
 
 const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY
 
@@ -21,38 +20,56 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
  */
 async function fetchWithFallback(buildBody) {
   let lastError
+  // 각 모델별로 최대 3번까지 재시도 (지수 백오프 적용)
+  const MAX_RETRIES_PER_MODEL = 3
+  
   for (const model of GEMINI_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildBody()),
+    for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildBody()),
+          }
+        )
+        
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}))
+          const msg = err?.error?.message || `Gemini API 오류 (${res.status})`
+          
+          // 429(할당초과) 또는 503(서버과부하)의 경우 지수 백오프 후 재시도
+          if ([429, 503].includes(res.status)) {
+            const delay = Math.pow(2, attempt) * 2000 // 2s, 4s, 8s...
+            console.warn(`[${model}] ${res.status} 오류. ${delay}ms 후 재시도 (${attempt + 1}/${MAX_RETRIES_PER_MODEL})`)
+            await sleep(delay)
+            lastError = new Error(msg)
+            continue
+          }
+          
+          // 400, 404 등 모델 미지원 시 다음 모델로 즉시 전환
+          if ([400, 404].includes(res.status)) {
+            console.warn(`[${model}] 모델 미지원(${res.status}), 다음 모델 시도`)
+            lastError = new Error(msg)
+            break // 시도 중단하고 다음 모델로
+          }
+          
+          throw new Error(msg)
         }
-      )
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        const msg = err?.error?.message || `Gemini API 오류 (${res.status})`
-        // 일시적 오류(과부하/할당초과/미지원)면 다음 모델 시도
-        if ([400, 404, 429, 503].includes(res.status)) {
-          console.warn(`[${model}] 실패(${res.status}), 다음 모델 시도`)
-          lastError = new Error(msg)
-          await sleep(500)
-          continue
-        }
-        throw new Error(msg)
+        
+        const data = await res.json()
+        console.log(`[Gemini 응답 모델] ${model}`)
+        return data
+      } catch (err) {
+        lastError = err
+        const delay = Math.pow(2, attempt) * 1000
+        console.warn(`[${model}] 호출 오류. ${delay}ms 후 재시도:`, err.message)
+        await sleep(delay)
       }
-      const data = await res.json()
-      console.log(`[Gemini 응답 모델] ${model}`)
-      return data
-    } catch (err) {
-      lastError = err
-      console.warn(`[${model}] 오류, 다음 모델 시도:`, err.message)
-      await sleep(500)
     }
   }
-  throw lastError || new Error('모든 Gemini 모델 호출 실패')
+  throw lastError || new Error('모든 Gemini 모델 호출 실패 (할당량 초과일 수 있습니다)')
 }
 
 /**
